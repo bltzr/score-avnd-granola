@@ -1608,6 +1608,90 @@ TEST_CASE("Channel Mode Circular: Output Channels changed while it plays", "[out
   REQUIRE((int)h.g->outputs.audio.channels == 6);
 }
 
+namespace
+{
+//! Whether \p p puts some of a grain in an output from \p outs on
+bool reaches(const Granola::Grain::Pan& p, int outs)
+{
+  return p.a >= 0 && ((p.a >= outs && p.at_a != 0.f) || (p.a + 1 >= outs && p.at_b != 0.f));
+}
+}
+
+TEST_CASE("Output Channels fewer while grains play: a grain in an output that goes fades out, the others play on, none is cut", "[output][channel-mode]")
+{
+  for(auto mode : {channel_mode::Random, channel_mode::Circular})
+    for(float spread : {1.f, 0.5f})
+    {
+      CAPTURE(int(mode), spread);
+      Host h{1., 1, 1.f};
+      place_grains(h, mode, spread, 8);
+      // A bell: the grains start and end without a step
+      h.g->inputs.win_coefs.value = {0.5f, 0.1f};
+      h.g->inputs.dur.value = 0.05f;
+      h.g->inputs.density.value = 8.f;
+      h.run(0.2);
+      REQUIRE(int(h.g->outputs.audio.channels) == 8);
+      // The case forced: a grain loud in output 3, which stays, paired with
+      // output 4, which goes; and a grain just started past output 3
+      const auto& grains = h.g->grains;
+      const auto forced = [&] {
+        bool in_3 = false, past = false;
+        for(auto& g : grains)
+          if(g.m_active)
+          {
+            in_3 |= g.m_pan.a == 3 && g.m_pan.at_a * g.m_last_win > 0.3;
+            past |= g.m_pan.a >= 4 && g.m_phase_counter < 1000;
+          }
+        return in_3 && past;
+      };
+      for(int k = 0; k < 2000 && !forced(); k++)
+        h.tick();
+      REQUIRE(forced());
+      // The grains wholly in the outputs that stay, with some time left
+      std::vector<std::pair<int, Granola::Grain::Pan>> staying;
+      for(std::size_t i = 0; i < grains.size(); i++)
+        if(grains[i].m_active && !reaches(grains[i].m_pan, 4) && grains[i].m_phase_counter < 1000)
+          staying.emplace_back(int(i), grains[i].m_pan);
+
+      const long change = h.now - h.rec_from;
+      h.g->inputs.out_channels.value = 4;
+      // 2 ms of fade, and the tick it starts in
+      h.run(0.004);
+      REQUIRE(int(h.g->outputs.audio.channels) == 4);
+      // Every grain with a part past output 3 faded out: none plays on
+      // unheard there; the others play on where they were
+      for(auto& g : grains)
+        if(g.m_active)
+          CHECK(!reaches(g.m_pan, 4));
+      for(auto& [i, pan] : staying)
+      {
+        CAPTURE(i);
+        CHECK(grains[i].m_active);
+        CHECK(grains[i].m_pan.a == pan.a);
+        CHECK(grains[i].m_pan.at_a == pan.at_a);
+        CHECK(grains[i].m_pan.at_b == pan.at_b);
+      }
+      h.run(0.1);
+
+      // No step in the outputs that stay: a cut grain would leave one of at
+      // least 0.3, the bells and fades a few hundredths at most
+      for(int c = 0; c < 4; c++)
+      {
+        CAPTURE(c);
+        double most = 0.;
+        long most_at = 0;
+        for(long s = change - 64; s < (long)h.rec[c].size(); s++)
+          if(const double d = std::abs(h.rec[c][s] - h.rec[c][s - 1]); d > most)
+          {
+            most = d;
+            most_at = s - change;
+          }
+        CAPTURE(most_at);
+        CHECK(most < 0.1);
+      }
+    }
+}
+
 TEST_CASE("Channel Mode Per file: a grain in the output of its file's index, around again past the last", "[output][channel-mode][folder]")
 {
   for(int outs : {3, 5, 8})
