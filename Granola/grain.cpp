@@ -23,6 +23,7 @@ void Grain::reset() noexcept
   m_table = nullptr;
   m_phase_counter = 0;
   m_release = m_release_left = 0;
+  m_waits = false;
 }
 
 void Grain::set(Params p) noexcept
@@ -80,6 +81,7 @@ void Grain::set(Params p) noexcept
   m_amp = p.amp;
   m_phase_counter = 0;
   m_release = m_release_left = 0;
+  m_waits = false;
   m_active = true;
 }
 

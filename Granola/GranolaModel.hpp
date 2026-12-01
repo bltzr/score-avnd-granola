@@ -801,6 +801,9 @@ public:
   void spread_grain(Grain& g, int places, int file) noexcept;
   // Channel Mode Circular: the output of the next grain
   int channel_turn{};
+  // The outputs asked for last: a host that did not give them in the tick
+  // after will not, and grains go among those it has
+  int channels_asked{-1};
   // The windows grains read, as tables: a few, as the window may change
   // while grains of the previous ones play (made in prepare())
   static constexpr int window_tables_count = 8;
@@ -990,6 +993,9 @@ private:
     bool from_folder{};
     long voices{};
     int n_channels{1}, ch_offset{}, live_out_channels{}, out_channels{};
+    // The outputs the grains made in this tick go among: those asked for
+    // when there are to be more, else out_channels
+    int place_channels{};
     window_shape window;
     const window_table* table{};
     bool table_found{};
