@@ -1692,6 +1692,115 @@ TEST_CASE("Output Channels fewer while grains play: a grain in an output that go
     }
 }
 
+TEST_CASE("Output Channels more while it plays: the grains of the tick they are asked in go among all of them, whole", "[output][channel-mode]")
+{
+  for(auto mode : {channel_mode::Circular, channel_mode::PerFile})
+  {
+    CAPTURE(int(mode));
+    Host h{1., 1, 1.f};
+    // Files of a second, as long as the Sound file: grains as long in both
+    Folder f{8, rate};
+    if(mode == channel_mode::PerFile)
+      h.use(f, order::Alphabetical);
+    place_grains(h, mode, 2.f, 2);
+    // Grains of 240 samples, one every 60: one in every tick at least
+    h.g->inputs.dur.value = 0.005f;
+    h.g->inputs.density.value = 4.f;
+    h.run(0.1);
+    REQUIRE(int(h.g->outputs.audio.channels) == 2);
+    REQUIRE(!h.started.empty());
+    const int last = output_of(h.started.back().pan);
+    h.forget();
+
+    h.g->inputs.out_channels.value = 8;
+    h.tick();
+    REQUIRE(int(h.g->outputs.audio.channels) == 8);
+    // A grain made in that tick
+    REQUIRE(!h.started.empty());
+    // Nothing in the outputs asked for in the tick they are asked in: the
+    // host makes their buffers for the next one
+    for(int c = 2; c < 8; c++)
+      for(double x : h.rec[c])
+        REQUIRE(x == 0.);
+    h.run(0.3);
+
+    // In the order they started; those starting on the same sample in any
+    // order among them
+    auto started = h.started;
+    std::ranges::stable_sort(started, {}, &Started::at);
+    std::set<int> seen;
+    int prev = last;
+    for(std::size_t k = 0; k < started.size();)
+    {
+      CAPTURE(k);
+      std::size_t end = k;
+      std::multiset<int> outs, expected;
+      for(; end < started.size() && started[end].at == started[k].at; end++)
+      {
+        const auto& s = started[end];
+        const int o = output_of(s.pan);
+        outs.insert(o);
+        seen.insert(o);
+        if(mode == channel_mode::Circular)
+          expected.insert((prev + 1 + int(end - k)) % 8);
+        else
+          expected.insert(s.file % 8);
+      }
+      CHECK(outs == expected);
+      if(mode == channel_mode::Circular)
+        prev = outs == expected ? (prev + int(end - k)) % 8 : output_of(started[end - 1].pan);
+      k = end;
+    }
+    CHECK(seen == std::set{0, 1, 2, 3, 4, 5, 6, 7});
+    // Each heard whole in its output, from its start: a run of 240 samples
+    for(int c = 0; c < 8; c++)
+    {
+      CAPTURE(c);
+      const auto r = h.runs(c);
+      CHECK(r.size() > 5);
+      for(auto& run : r)
+        CHECK(std::abs(long(run.size()) - 240) <= 1);
+    }
+  }
+  // A host that does not give them: a grain placed in them waits a tick,
+  // then goes among the outputs there are, whole
+  {
+    Host h{1., 1, 1.f};
+    // Every grain in the output of file 5: the sixth asked for, else the
+    // second
+    Folder f{8, rate};
+    h.use(f, order::Single, "5");
+    place_grains(h, channel_mode::PerFile, 2.f, 2);
+    // One every 480 samples: apart
+    h.g->inputs.dur.value = 0.005f;
+    h.g->inputs.density.value = 0.5f;
+    h.run(0.1);
+    h.g->outputs.audio.request_channels = [](int) { };
+    h.g->inputs.out_channels.value = 8;
+    h.forget();
+    // A grain made in the tick they are asked in
+    h.trigger();
+    h.tick();
+    REQUIRE(std::ranges::any_of(h.g->grains, &Granola::Grain::m_waits));
+    h.run(0.3);
+    REQUIRE(int(h.g->outputs.audio.channels) == 2);
+    REQUIRE(h.started.size() > 20);
+    for(auto& g : h.g->grains)
+    {
+      CHECK(!g.m_waits);
+      if(g.m_active)
+        CHECK(output_of(g.m_pan) == 1);
+    }
+    // Every grain heard, whole, but those cut by the start or the end of
+    // what is kept
+    const auto runs = h.runs(1);
+    CHECK(h.runs(0).empty());
+    for(auto& run : runs)
+      CHECK(std::abs(long(run.size()) - 240) <= 1);
+    CHECK(runs.size() + 2 >= h.started.size());
+  }
+}
+
 TEST_CASE("Channel Mode Per file: a grain in the output of its file's index, around again past the last", "[output][channel-mode][folder]")
 {
   for(int outs : {3, 5, 8})

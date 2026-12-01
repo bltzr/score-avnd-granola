@@ -93,6 +93,12 @@ public:
       return a >= 0 && ((a >= outs && at_a != 0.f) || (a + 1 >= outs && at_b != 0.f));
     }
   } m_pan;
+  // Made in a tick its outputs were asked in: it starts with the next one,
+  // in which the host has them
+  bool m_waits{false};
+  // The file of the folder it reads, -1 for the Sound file: Per file places
+  // it by it
+  int m_file{-1};
   window_shape m_win;
   const window_table* m_table{};
   double m_amp{1.};

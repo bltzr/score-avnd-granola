@@ -12,6 +12,7 @@
 #include <numeric>
 #include <numbers>
 #include <string_view>
+#include <utility>
 
 namespace Granola
 {
@@ -857,9 +858,16 @@ Granola::tick_plan Granola::make_plan(
   // the two. As many as asked for, more or fewer.
   p.live_out_channels = (int)outputs.audio.channels;
   const int wanted = output_channels((int)cur.channels);
-  if(p.live_out_channels != wanted && outputs.audio.request_channels)
+  const bool asking = p.live_out_channels != wanted && outputs.audio.request_channels;
+  if(asking)
     outputs.audio.request_channels(wanted);
   p.out_channels = std::min(wanted, p.live_out_channels);
+  // More: the grains made now go among all of them, as those made once
+  // they are there; the ones placed in the new outputs wait for them
+  p.place_channels = asking && wanted > p.live_out_channels && wanted != channels_asked
+                         ? wanted
+                         : p.out_channels;
+  channels_asked = asking ? wanted : -1;
 
   // The window of the grains made in this tick; its table is found when a
   // grain is made
@@ -953,6 +961,8 @@ Granola::tick_plan Granola::make_plan(
 
 int Granola::play(Grain& g, int s0, int n, int b0, const tick_plan& p) noexcept
 {
+  if(g.m_waits)
+    return n;
   const int C = g.channels();
   std::array<double*, max_channels> samples;
   for(int c = 0; c < C; c++)
@@ -1113,7 +1123,9 @@ bool Granola::spawn(Grain& g, tick_plan& p) noexcept
   density_factor = inputs.dens_j > 0.f ? density_factor_of(n01(rd), inputs.dens_j) : 1.;
   // The file it reads: the one Sound Order picked, else the one shown; the
   // Sound file is the first
-  spread_grain(g, p.out_channels, idx >= 0 ? idx : p.cur_index);
+  g.m_file = idx >= 0 ? idx : p.cur_index;
+  spread_grain(g, p.place_channels, g.m_file);
+  g.m_waits = g.m_pan.past(p.out_channels);
   return true;
 }
 
@@ -1337,6 +1349,11 @@ void Granola::operator()(tick t)
   if(inputs.trig)
     trigger = true;
   auto plan = make_plan(t, cur, cur_index, from_folder);
+  // The grains that waited for outputs asked for start with this tick; if
+  // the host did not give them, among those it has
+  for(auto& g : grains)
+    if(g.m_active && std::exchange(g.m_waits, false) && g.m_pan.past(plan.out_channels))
+      spread_grain(g, plan.out_channels, g.m_file);
   // Fewer outputs: a grain in one that goes fades out in 2 ms, as one past
   // Max Voices does. Moving it to another output would start it there in
   // the middle of its window, a click; it is heard while it fades in its
