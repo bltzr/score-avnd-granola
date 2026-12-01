@@ -8,6 +8,7 @@
 #include <avnd/introspection/output.hpp>
 #include <avnd/wrappers/metadatas.hpp>
 
+#include <functional>
 #include <set>
 
 using namespace granola_host;
@@ -2822,4 +2823,126 @@ TEST_CASE("Quantize Mode Chord and Burst: Density Deviation sets the grains of e
     // Two to eight mostly: more than two sizes in 16 steps
     CHECK(sizes.size() >= 3);
   }
+}
+
+namespace
+{
+// Its random sequence, private: reached as an explicit instantiation may
+// name private members
+rnd::pcg& rng_of(G& g);
+std::normal_distribution<float>& n01_of(G& g);
+template <rnd::pcg G::*R, std::normal_distribution<float> G::*N>
+struct random_of
+{
+  friend rnd::pcg& rng_of(G& g) { return g.*R; }
+  friend std::normal_distribution<float>& n01_of(G& g) { return g.*N; }
+};
+template struct random_of<&G::rd, &G::n01>;
+
+//! The same random sequence for every Granola, from \p seed
+void seed(G& g, uint64_t seed)
+{
+  rng_of(g).seed(seed, 0x9E3779B97F4A7C15ull);
+  n01_of(g).reset();
+}
+}
+
+TEST_CASE("Prepared again at the same rate, as score does when the outputs change: it plays on as if it was not", "[output][prepare]")
+{
+  struct setting
+  {
+    const char* name;
+    std::function<void(Host&, Folder&)> set;
+  };
+  const std::vector<setting> settings{
+      {"Shuffle, Circular, the Deviations",
+       [](Host& h, Folder& f) {
+    h.use(f, order::Shuffle);
+    place_grains(h, channel_mode::Circular, 1.5f, 4);
+    auto& in = h.g->inputs;
+    in.density.value = 6.f;
+    in.pos_j.value = 0.2f;
+    in.dur_j.value = 0.3f;
+    in.rate_j.value = 0.2f;
+    in.reverse_chance.value = 0.3f;
+    in.gain_j.value = 0.5f;
+    in.dens_j.value = 0.5f;
+       }},
+      {"Random walk, Per file, Scan per file",
+       [](Host& h, Folder& f) {
+    h.use(f, order::RandomWalk);
+    place_grains(h, channel_mode::PerFile, 1.f, 3);
+    auto& in = h.g->inputs;
+    in.density.value = 6.f;
+    in.scan.value = 0.5f;
+    in.scan_folder.value = scan_in::PerFile;
+    in.dens_j.value = 0.5f;
+       }},
+      {"Ping-pong, Random, Spread under 1",
+       [](Host& h, Folder& f) {
+    h.use(f, order::PingPong);
+    place_grains(h, channel_mode::Random, 0.7f, 5);
+    h.g->inputs.density.value = 6.f;
+    h.g->inputs.gain.value = 0.5f;
+       }},
+      {"Notes held, on an eighth's grid, in bursts",
+       [](Host& h, Folder&) {
+    place_grains(h, channel_mode::Random, 1.f, 4);
+    eighths(h, quantize_mode::Burst, 0.07f, 3.f);
+    h.g->inputs.on_midi.value = on_midi::TriggerPitch;
+    h.g->inputs.rate_j.value = 0.3f;
+    h.press(60);
+    h.press(67);
+       }},
+  };
+  for(const auto& [name, set] : settings)
+    for(int frames : {512, 1024})
+    for(bool more : {false, true})
+    {
+      CAPTURE(name, frames, more);
+      Folder f{7, rate / 4};
+      Host a{1., 1, 0.f}, b{1., 1, 0.f};
+      set(a, f);
+      set(b, f);
+      seed(*a.g, 1234);
+      seed(*b.g, 1234);
+      a.run(0.6);
+      b.run(0.6);
+      REQUIRE(a.started.size() > 10);
+      REQUIRE(a.started.size() == b.started.size());
+      const std::size_t from = a.started.size();
+
+      // Two more outputs, then prepared again as the host does in the tick
+      // after; or prepared again alone, e.g. for a longer block
+      if(more)
+        for(Host* h : {&a, &b})
+        {
+          h->g->inputs.out_channels.value += 2;
+          h->tick();
+        }
+      b.g->prepare({.rate = double(rate), .frames = frames});
+      a.run(1.);
+      b.run(1.);
+
+      REQUIRE(a.started.size() > from + 20);
+      CHECK(a.started.size() == b.started.size());
+      // The first grain that differs, if any
+      const auto same = [](const Started& x, const Started& y) {
+        return x.at == y.at && x.voice == y.voice && x.file == y.file && x.amp == y.amp
+               && x.pan.a == y.pan.a && x.pan.at_a == y.pan.at_a && x.pan.at_b == y.pan.at_b
+               && x.pan.all == y.pan.all && x.pos == y.pos;
+      };
+      std::size_t differs = from;
+      while(differs < std::min(a.started.size(), b.started.size())
+            && same(a.started[differs], b.started[differs]))
+        differs++;
+      CHECK(differs - from == std::min(a.started.size(), b.started.size()) - from);
+      REQUIRE(a.rec.size() == b.rec.size());
+      for(std::size_t c = 0; c < a.rec.size(); c++)
+      {
+        CAPTURE(c);
+        const auto [x, y] = std::ranges::mismatch(a.rec[c], b.rec[c]);
+        CHECK(x - a.rec[c].begin() == (long)a.rec[c].size());
+      }
+    }
 }

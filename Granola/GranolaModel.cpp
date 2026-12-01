@@ -23,9 +23,10 @@ void Granola::prepare(setup info)
 
   // Every grain Max Voices allows is made here, with its buffers: neither
   // adding nor removing voices allocates or frees on the audio thread. The
-  // host prepares again when the outputs change: the grains then play on.
-  // The grains may be made already, by set_voice_count() which the host
-  // calls first: what goes with them too
+  // host prepares again when the outputs change: the grains then play on,
+  // and every sequence (Sound Order, Circular, the random draws) goes on
+  // where it was. The grains may be made already, by set_voice_count()
+  // which the host calls first: what goes with them too
   if(grains.size() != std::size_t(max_voices) || free_from.size() != grains.size())
     resize(max_voices);
   if(window_tables.size() != std::size_t(window_tables_count))
@@ -47,7 +48,6 @@ void Granola::prepare(setup info)
     file_scan_count = 0;
     file_scan_generation = ~uint64_t(0);
   }
-  shuffle_n = 0;
   set_voice_count(inputs.num_voices);
 }
 
