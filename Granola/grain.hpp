@@ -87,6 +87,11 @@ public:
     float all{1.f};
     int a{-1};
     float at_a{}, at_b{};
+    //! Whether some of the grain is in an output from \p outs on
+    bool past(int outs) const noexcept
+    {
+      return a >= 0 && ((a >= outs && at_a != 0.f) || (a + 1 >= outs && at_b != 0.f));
+    }
   } m_pan;
   window_shape m_win;
   const window_table* m_table{};

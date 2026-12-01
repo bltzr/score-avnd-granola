@@ -981,19 +981,24 @@ int Granola::play(Grain& g, int s0, int n, int b0, const tick_plan& p) noexcept
       }
   }
   // Then the grain at its place among them, all of its channels: none is
-  // lost when a grain is at one side
-  if(pan.a >= 0 && pan.a + 1 < p.out_channels)
+  // lost when a grain is at one side. Each of the two if it is still there:
+  // a grain whose other output went plays on in this one while it fades.
+  const bool to_a = pan.a >= 0 && pan.a < p.out_channels && pan.at_a != 0.f;
+  const bool to_b = pan.a >= 0 && pan.a + 1 < p.out_channels && pan.at_b != 0.f;
+  if(to_a || to_b)
   {
-    double* out_a = outputs.audio.samples[pan.a] + b0 + s0;
-    double* out_b = outputs.audio.samples[pan.a + 1] + b0 + s0;
+    double* out_a = to_a ? outputs.audio.samples[pan.a] + b0 + s0 : nullptr;
+    double* out_b = to_b ? outputs.audio.samples[pan.a + 1] + b0 + s0 : nullptr;
     for(int s = 0; s < count; s++)
     {
       double mono = 0.;
       for(int c = 0; c < C; c++)
         mono += samples[c][s];
       mono /= C;
-      out_a[s] += mono * pan.at_a;
-      out_b[s] += mono * pan.at_b;
+      if(to_a)
+        out_a[s] += mono * pan.at_a;
+      if(to_b)
+        out_b[s] += mono * pan.at_b;
     }
   }
   return s0 + count;
@@ -1332,6 +1337,16 @@ void Granola::operator()(tick t)
   if(inputs.trig)
     trigger = true;
   auto plan = make_plan(t, cur, cur_index, from_folder);
+  // Fewer outputs: a grain in one that goes fades out in 2 ms, as one past
+  // Max Voices does. Moving it to another output would start it there in
+  // the middle of its window, a click; it is heard while it fades in its
+  // output that stays, if any.
+  {
+    const long fade = std::max(long(0.002 * samplerate), 1L);
+    for(auto& g : grains)
+      if(g.m_active && g.m_pan.past(plan.out_channels))
+        g.release(fade);
+  }
   // Quantize: the tick's first point of the grid
   const bool quantized = !plan.grid.none();
   std::optional<int> next_point;
