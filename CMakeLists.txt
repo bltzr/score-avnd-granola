@@ -84,8 +84,9 @@ if(SCORE_TESTING AND TARGET Catch2::Catch2WithMain AND NOT SCORE_FAST_DEV_BUILD)
 
   # Granola in score: its panel used while it plays (score's test helpers)
   if(COMMAND score_add_test AND TARGET score_plugin_engine AND TARGET score_plugin_scenario)
+    score_plugin_hidden_sources(_granola_app_test_dsp ${GRANOLA_DSP_SOURCES})
     score_add_test(score_addon_granola_app_test
-      SOURCES tests/GranolaAppTest.cpp ${GRANOLA_DSP_SOURCES}
+      SOURCES tests/GranolaAppTest.cpp ${_granola_app_test_dsp}
       APP
       PLUGINS score_plugin_avnd score_plugin_engine score_plugin_scenario score_lib_process
               score_plugin_media score_plugin_deviceexplorer)
