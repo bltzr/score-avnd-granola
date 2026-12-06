@@ -74,7 +74,7 @@ void Grain::set(Params p) noexcept
   m_playlen = std::max(m_playlen, 1.);
 
   m_incr = rate / m_playlen;
-  m_max_count = std::lround(m_playlen / rate);
+  m_max_count = std::llround(m_playlen / rate);
 
   m_win = p.window;
   m_table = p.table;
@@ -123,7 +123,7 @@ int Grain::render_as(int n, double* const* out) noexcept
 
   for(int s = 0; s < n; s++)
   {
-    const long count = m_phase_counter;
+    const int64_t count = m_phase_counter;
     const double phase = count >= m_max_count ? 1. : double(count) * m_incr;
     double win = m_table ? (*m_table)(phase) : m_win(phase);
     m_last_win = win;
