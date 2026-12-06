@@ -1200,18 +1200,18 @@ TEST_CASE("Duration sent to the port while it plays: the waveform shows it apart
     Mounted m{*doc, plug};
     m.set("Sound", dir.filePath("a.wav").toStdString());
     m.set("Duration", 0.2f);
-    m.play(10);
-
-    auto& dur_inlet = m.inlet("Duration");
-    int model_changes = 0, exec_changes = 0;
-    QObject::connect(&dur_inlet, &Process::ControlInlet::valueChanged, [&](auto&) { model_changes++; });
-    QObject::connect(&dur_inlet, &Process::ControlInlet::executionValueChanged, [&](auto&) { exec_changes++; });
 
     auto* wf = static_cast<PeekWaveform*>(
         dynamic_cast<oscr::CustomMultiControl<WaveformControl&>*>(m.waveform()));
     REQUIRE(wf);
     auto& item = wf->impl;
     REQUIRE(!item.execution_window());
+    m.play(10);
+
+    auto& dur_inlet = m.inlet("Duration");
+    int model_changes = 0, exec_changes = 0;
+    QObject::connect(&dur_inlet, &Process::ControlInlet::valueChanged, [&](auto&) { model_changes++; });
+    QObject::connect(&dur_inlet, &Process::ControlInlet::executionValueChanged, [&](auto&) { exec_changes++; });
 
     // The node's inlet of Duration, as a cable from another process fills it
     const auto& inl = m.model->inlets();
@@ -1879,6 +1879,10 @@ TEST_CASE("Duration Time or Duration Mode sent to the ports while it plays: the 
     // shown, the one set
     {
       using WF = Granola::WaveformItem;
+      m.play_until([&] {
+        spin(5);
+        return bool(item.execution_window());
+      });
       CAPTURE(
           bool(std::get<WF::DUR>(item.execution_values)),
           bool(std::get<WF::DUR_TIME>(item.execution_values)),
