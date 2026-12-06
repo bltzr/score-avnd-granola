@@ -47,19 +47,20 @@ struct GranuGrain
   // they are a prefix, in parts of the grains that first reached them.
   struct window_owner
   {
-    long end{};        // the part [previous end, end) is this one's
+    int64_t end{};     // the part [previous end, end) is this one's
     uint64_t grain{};  // which grain of this voice
     double incr{}, norm{}, shape_x{}, shape_y{};
-    long type{}, max_count{};
+    long type{};
+    int64_t max_count{};
   };
   // Parts past these, from a prepare() during a grain every time, are the
   // last one's
   static constexpr int max_window_owners = 16;
   window_owner m_owners[max_window_owners]{};
   int m_owner_count{};
-  long m_window_filled{};
+  int64_t m_window_filled{};
   uint64_t m_grain{};
-  double compute_window(long phase_counter, const window_owner& o) const noexcept;
+  double compute_window(int64_t phase_counter, const window_owner& o) const noexcept;
 
   long m_buf_chans = 1;
   double m_buf_len = 0;
@@ -67,8 +68,8 @@ struct GranuGrain
 
   bool m_loop_mode = false;
 
-  long m_phase_counter = 0;
-  long m_max_count = 0;
+  int64_t m_phase_counter = 0;
+  int64_t m_max_count = 0;
 
   long m_channel_offset = 0;
   long m_src_channels = 1;
@@ -95,7 +96,7 @@ struct GranuGrain
 
   void reset();
 
-  double window(long phase);
+  double window(int64_t phase);
 
 private:
   double m_playlen;

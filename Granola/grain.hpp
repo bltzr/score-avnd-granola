@@ -104,7 +104,7 @@ public:
   double m_amp{1.};
   GrainSource m_source{};
   halp::sound_pin m_pin;
-  long m_phase_counter{0};
+  int64_t m_phase_counter{0};
   double m_last_win{0.}; // the window at its last sample
 
 private:
@@ -123,7 +123,7 @@ private:
   double m_startpoint{0};
   double m_playlen{0}; // the samples it reads
   double m_incr{0};    // its phase, a sample further
-  long m_max_count{0}; // the samples it lasts
+  int64_t m_max_count{0}; // the samples it lasts
   bool m_backwards{false};
   bool m_wrap{false};
   long m_release{0}, m_release_left{0};

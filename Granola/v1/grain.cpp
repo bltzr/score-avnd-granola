@@ -95,7 +95,7 @@ void GranuGrain::set(
 
   const auto prev_count = m_max_count;
   m_incr = rate / m_playlen; // or m_playlen - 1?
-  // As many samples as a long holds at most: past that the conversion is
+  // As many samples as the counter holds at most: past that the conversion is
   // undefined, and the grain would last for ages anyway
   m_max_count = std::min(round(m_playlen / rate), 0x1p62);
 
@@ -167,7 +167,7 @@ void GranuGrain::set(
   m_active = true;
 }
 
-double GranuGrain::compute_window(long phase_counter, const window_owner& o) const noexcept
+double GranuGrain::compute_window(int64_t phase_counter, const window_owner& o) const noexcept
 {
   const double phase = phase_counter == o.max_count ? 1. : phase_counter * o.incr;
 
@@ -188,9 +188,9 @@ double GranuGrain::compute_window(long phase_counter, const window_owner& o) con
   }
 }
 
-double GranuGrain::window(long phase_index)
+double GranuGrain::window(int64_t phase_index)
 {
-  phase_index = std::clamp(phase_index, (long)0, (long)m_max_count);
+  phase_index = std::clamp(phase_index, int64_t{0}, m_max_count);
   // Computed by a grain before: as it computed it
   if(phase_index < m_window_filled)
   {
