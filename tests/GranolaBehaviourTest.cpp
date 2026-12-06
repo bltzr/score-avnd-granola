@@ -2680,57 +2680,107 @@ TEST_CASE("Quantize Mode Chord: each grain of a chord its own position, pitch an
   }
 }
 
+namespace
+{
+// Its random sequence, private: reached as an explicit instantiation may
+// name private members
+rnd::pcg& rng_of(G& g);
+std::normal_distribution<float>& n01_of(G& g);
+template <rnd::pcg G::*R, std::normal_distribution<float> G::*N>
+struct random_of
+{
+  friend rnd::pcg& rng_of(G& g) { return g.*R; }
+  friend std::normal_distribution<float>& n01_of(G& g) { return g.*N; }
+};
+template struct random_of<&G::rd, &G::n01>;
+
+//! The same random sequence for every Granola, from \p seed
+void seed(G& g, uint64_t seed)
+{
+  rng_of(g).seed(seed, 0x9E3779B97F4A7C15ull);
+  n01_of(g).reset();
+}
+}
+
 TEST_CASE("Quantize Mode Chord: each grain of a chord its own file of the folder, as Sound Order says", "[quantize][quantize-mode][folder]")
 {
-  for(auto o : {order::Random, order::Alphabetical})
   {
-    CAPTURE(int(o));
     Folder f{5, rate};
     Host h{2.};
     h.block = 37;
-    h.use(f, o);
+    h.use(f, order::Alphabetical);
     eighths(h, quantize_mode::Chord, 0.07f, 3.f);
     h.run(3.);
     std::map<long, std::vector<int>> chords;
     for(auto& s : h.started)
       chords[s.at].push_back(s.file);
     REQUIRE(chords.size() >= 10);
-    int mixed = 0;
+    // In order, around the folder: one a grain, chords included
+    std::vector<int> all;
     for(auto& [at, files] : chords)
     {
       CAPTURE(at);
       REQUIRE(files.size() == 3);
       for(int file : files)
         CHECK((file >= 0 && file < 5));
-      if(std::set(files.begin(), files.end()).size() > 1)
-        mixed++;
+      auto sorted = files;
+      // The voices a chord took say nothing of their order: by file, the
+      // files of a chord are three in a row of the folder, around
+      std::ranges::sort(sorted);
+      all.insert(all.end(), sorted.begin(), sorted.end());
+      const std::set<int> s(files.begin(), files.end());
+      CHECK(s.size() == 3);
     }
-    if(o == order::Alphabetical)
+    // Every file as often, give or take a chord's worth
+    std::map<int, int> count;
+    for(int file : all)
+      count[file]++;
+    REQUIRE(count.size() == 5);
+    for(auto& [file, n] : count)
+      CHECK(std::abs(n - int(all.size()) / 5) <= 1);
+  }
+  {
+    // Random: each grain any of the five files, whatever the others of its
+    // chord. Over 40 sequences, 480 chords and 1440 grains: all three alike
+    // once in 25, a file 288 times
+    int total = 0, mixed = 0;
+    std::map<int, int> count;
+    for(uint64_t sequence = 1; sequence <= 40; sequence++)
     {
-      // In order, around the folder: one a grain, chords included
-      std::vector<int> all;
+      CAPTURE(sequence);
+      Folder f{5, rate};
+      Host h{2.};
+      h.block = 37;
+      h.use(f, order::Random);
+      eighths(h, quantize_mode::Chord, 0.07f, 3.f);
+      seed(*h.g, sequence);
+      h.run(3.);
+      std::map<long, std::vector<int>> chords;
+      for(auto& s : h.started)
+        chords[s.at].push_back(s.file);
+      REQUIRE(chords.size() >= 10);
       for(auto& [at, files] : chords)
       {
-        auto sorted = files;
-        // The voices a chord took say nothing of their order: by file, the
-        // files of a chord are three in a row of the folder, around
-        std::ranges::sort(sorted);
-        all.insert(all.end(), sorted.begin(), sorted.end());
-        const std::set<int> s(files.begin(), files.end());
-        CHECK(s.size() == 3);
+        CAPTURE(at);
+        REQUIRE(files.size() == 3);
+        for(int file : files)
+        {
+          CHECK((file >= 0 && file < 5));
+          count[file]++;
+        }
+        total++;
+        if(std::set(files.begin(), files.end()).size() > 1)
+          mixed++;
       }
-      // Every file as often, give or take a chord's worth
-      std::map<int, int> count;
-      for(int file : all)
-        count[file]++;
-      REQUIRE(count.size() == 5);
-      for(auto& [file, n] : count)
-        CHECK(std::abs(n - int(all.size()) / 5) <= 1);
-      CHECK(mixed == (int)chords.size());
     }
-    else
-      // Random: most chords mix files (all three alike once in 25)
-      CHECK(mixed >= int(chords.size()) * 3 / 4);
+    CAPTURE(total, mixed);
+    CHECK(total - mixed <= total / 10);
+    REQUIRE(count.size() == 5);
+    for(auto& [file, n] : count)
+    {
+      CAPTURE(file, n);
+      CHECK(std::abs(n - total * 3 / 5) <= total * 3 / 20);
+    }
   }
 }
 
@@ -2823,28 +2873,6 @@ TEST_CASE("Quantize Mode Chord and Burst: Density Deviation sets the grains of e
     // Two to eight mostly: more than two sizes in 16 steps
     CHECK(sizes.size() >= 3);
   }
-}
-
-namespace
-{
-// Its random sequence, private: reached as an explicit instantiation may
-// name private members
-rnd::pcg& rng_of(G& g);
-std::normal_distribution<float>& n01_of(G& g);
-template <rnd::pcg G::*R, std::normal_distribution<float> G::*N>
-struct random_of
-{
-  friend rnd::pcg& rng_of(G& g) { return g.*R; }
-  friend std::normal_distribution<float>& n01_of(G& g) { return g.*N; }
-};
-template struct random_of<&G::rd, &G::n01>;
-
-//! The same random sequence for every Granola, from \p seed
-void seed(G& g, uint64_t seed)
-{
-  rng_of(g).seed(seed, 0x9E3779B97F4A7C15ull);
-  n01_of(g).reset();
-}
 }
 
 TEST_CASE("Prepared again at the same rate, as score does when the outputs change: it plays on as if it was not", "[output][prepare]")
