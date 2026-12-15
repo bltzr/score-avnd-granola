@@ -769,7 +769,9 @@ TEST_CASE("On MIDI with a note's place: Position and Scan are offsets from it", 
     const double v = (segs.back().rel - segs.front().rel)
                      / (double(segs.back().start - segs.front().start) / rate);
     CHECK(v == Catch::Approx(0.25).margin(0.005));
-    const auto& last = segs.back();
+    // A copy: segs is reassigned below, and a reference would point into the
+    // vector it frees
+    const auto last = segs.back();
     // Another note: its place, plus as far as Scan went
     h->press(68); // 8 / 24
     h->forget();
