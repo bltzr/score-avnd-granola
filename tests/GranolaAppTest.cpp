@@ -26,6 +26,7 @@
 
 #include <score/command/Dispatchers/CommandDispatcher.hpp>
 #include <score/graphics/GraphicsLayout.hpp>
+#include <score/graphics/widgets/QGraphicsCombo.hpp>
 
 #include <core/command/CommandStack.hpp>
 #include <core/document/Document.hpp>
@@ -893,11 +894,12 @@ TEST_CASE("The panel's Grain, Pitch and Output columns line up", "[app][ui]")
 
 namespace
 {
-// The Source selector of the panel: Granola's own item, as large as a dropdown
+// The Source selector of the panel: Granola's own item, as large as a dropdown,
+// which one of score's may be too: their width follows their text
 QGraphicsItem* source_selector(Mounted& m)
 {
   for(auto* it : m.scene.items())
-    if(m.panel->isAncestorOf(it)
+    if(m.panel->isAncestorOf(it) && !dynamic_cast<score::QGraphicsCombo*>(it)
        && it->boundingRect()
               == QRectF{0., 0., Granola::SourceItem::width(), Granola::SourceItem::height()})
       return it;
